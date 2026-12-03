@@ -1,0 +1,16 @@
+[package]
+name = "ff-genetic-algorithm"
+version = "0.1.0"
+edition = "2024"
+
+[[test]]
+name = "chain"
+path = "tests/l0/chain/test_chain.rs"
+
+[[test]]
+name = "genome"
+path = "tests/l1/genome/test_genome.rs"
+
+# lnt doc 이 만드는 배치(모듈 폴더 안에 같은 이름의 파일)
+[lints.clippy]
+module_inception = "allow"

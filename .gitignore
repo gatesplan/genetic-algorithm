@@ -8,3 +8,4 @@ build/
 *.png
 *.svg
 .env
+target/
