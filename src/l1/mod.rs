@@ -2,5 +2,7 @@
 #![allow(unused_imports)]
 
 pub(crate) mod genome;
+pub(crate) mod lexicase;
 
-pub use genome::{Chain, Genome, Kind, Value};
+pub use genome::Genome;
+pub use lexicase::Lexicase;

@@ -2,5 +2,7 @@
 
 mod l0;
 mod l1;
+mod l2;
+mod l3;
 
-pub use l1::genome::{Chain, Genome, Kind, Value};
+pub use l3::evolution_pool::{Chain, Crossover, EvolutionPool, Genome, Kind, Lexicase, Mutation, Settings, Value};

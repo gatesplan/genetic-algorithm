@@ -26,6 +26,16 @@ pub enum Value {
     Range { start: i32, end: i32, current: i32 },
 }
 
+impl Value {
+    /// 범위값의 현재값이 움직일 수 있는 (작은 끝, 큰 끝). 기능값이면 None
+    pub fn bounds(self) -> Option<(i32, i32)> {
+        match self {
+            Value::Switch(_) => None,
+            Value::Range { start, end, .. } => Some((start.min(end), start.max(end))),
+        }
+    }
+}
+
 /// 기능값과 범위값을 순서대로 담은 비트열. 값의 뜻은 해석하지 않는다
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Chain {

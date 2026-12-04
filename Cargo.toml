@@ -14,3 +14,22 @@ path = "tests/l1/genome/test_genome.rs"
 # lnt doc 이 만드는 배치(모듈 폴더 안에 같은 이름의 파일)
 [lints.clippy]
 module_inception = "allow"
+
+[dependencies]
+rand = "0.10.4"
+
+[[test]]
+name = "crossover"
+path = "tests/l2/crossover/test_crossover.rs"
+
+[[test]]
+name = "mutation"
+path = "tests/l2/mutation/test_mutation.rs"
+
+[[test]]
+name = "lexicase"
+path = "tests/l1/lexicase/test_lexicase.rs"
+
+[[test]]
+name = "evolution_pool"
+path = "tests/l3/evolution_pool/test_evolution_pool.rs"

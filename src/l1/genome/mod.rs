@@ -2,4 +2,4 @@
 
 mod genome;
 
-pub use genome::{Chain, Genome, Kind, Value};
+pub use genome::Genome;
