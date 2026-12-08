@@ -13,7 +13,7 @@ fn score(genome: &Genome) -> Vec<f64> {
     for value in genome.values().concat() {
         match value {
             Value::Switch(true) => on += 1.0,
-            Value::Switch(false) => {}
+            Value::Switch(false) | Value::Choice { .. } => {}
             Value::Range { current, .. } => {
                 gap += f64::from((current - TARGET[i]).abs());
                 i += 1;
@@ -30,7 +30,7 @@ fn best_gap(pool: &EvolutionPool) -> f64 {
 #[test]
 fn gets_close_to_the_target_and_never_gets_worse() {
     for seed in 0..5 {
-        let mut pool = EvolutionPool::new(template(), Settings::default(), seed);
+        let mut pool = EvolutionPool::new(vec![template()], Settings::default(), seed);
         let start = best_gap(&pool);
         let mut last = start;
         for _ in 0..200 {
@@ -49,7 +49,7 @@ fn gets_close_to_the_target_and_never_gets_worse() {
 #[test]
 fn same_seed_gives_same_result() {
     let run = || {
-        let mut pool = EvolutionPool::new(template(), Settings::default(), 7);
+        let mut pool = EvolutionPool::new(vec![template()], Settings::default(), 7);
         for _ in 0..10 {
             let scores: Vec<Vec<f64>> = pool.genomes().iter().map(score).collect();
             pool.next(&scores);
@@ -62,7 +62,7 @@ fn same_seed_gives_same_result() {
 #[test]
 fn refills_from_the_best_when_stuck() {
     let settings = Settings { size: 20, patience: 3, ..Settings::default() };
-    let mut pool = EvolutionPool::new(template(), settings, 1);
+    let mut pool = EvolutionPool::new(vec![template()], settings, 1);
     // 첫 세대가 기록을 세우고, 그 뒤 세 번 나아지지 않으면 다시 채운다
     for _ in 0..4 {
         pool.next(&vec![vec![1.0]; 20]);
@@ -70,4 +70,53 @@ fn refills_from_the_best_when_stuck() {
     let best = &pool.genomes()[0];
     assert_eq!(*best, template());
     assert!(pool.genomes()[1..].iter().all(|g| g.differences(best).len() == 3));
+}
+
+#[test]
+fn first_generation_starts_with_every_given_genome() {
+    let other = |current| {
+        let rule = [Value::Switch(true), Value::Range { start: 0, end: 1000, current }, Value::Range { start: 0, end: 1000, current }];
+        Genome::new(vec![Chain::new(&rule); 3])
+    };
+    let starts = vec![template(), other(1), other(2)];
+    let settings = Settings { size: 10, ..Settings::default() };
+    let pool = EvolutionPool::new(starts.clone(), settings.clone(), 1);
+    assert_eq!(pool.genomes()[..3], starts);
+    assert_eq!(pool.genomes().len(), 10);
+    assert!(pool.genomes().iter().all(|g| g.same_structure(&starts[0])));
+
+    // 무리 전체를 출발점으로 주면 그대로 이어 간다
+    let whole = pool.genomes().to_vec();
+    assert_eq!(EvolutionPool::new(whole.clone(), settings, 2).genomes(), whole);
+}
+
+#[test]
+#[should_panic]
+fn starts_must_share_one_structure() {
+    let other = Genome::new(vec![Chain::new(&[Value::Switch(true)])]);
+    EvolutionPool::new(vec![template(), other], Settings::default(), 1);
+}
+
+#[test]
+#[should_panic]
+fn starts_cannot_be_empty() {
+    EvolutionPool::new(Vec::new(), Settings::default(), 1);
+}
+
+// 연산 번호 여섯 개를 맞히는 문제. 번호가 가깝다고 점수가 높지 않다
+#[test]
+fn finds_unordered_choices() {
+    const WANT: [u32; 6] = [7, 0, 3, 5, 1, 6];
+    let start = Genome::new(vec![Chain::new(&[Value::Choice { count: 8, current: 4 }; 6])]);
+    let score = |g: &Genome| {
+        let values = g.values();
+        let hits = values[0].iter().zip(WANT).filter(|&(v, want)| matches!(*v, Value::Choice { current, .. } if current == want));
+        vec![hits.count() as f64]
+    };
+    let mut pool = EvolutionPool::new(vec![start], Settings { size: 30, ..Settings::default() }, 3);
+    for _ in 0..60 {
+        let scores: Vec<Vec<f64>> = pool.genomes().iter().map(score).collect();
+        pool.next(&scores);
+    }
+    assert!(pool.genomes().iter().any(|g| score(g) == [6.0]));
 }

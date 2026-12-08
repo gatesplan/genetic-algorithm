@@ -48,3 +48,17 @@ fn different_structures_do_not_cross() {
     let other = Genome::new(vec![Chain::new(&[Value::Switch(true)])]);
     Crossover::Blend.cross(&genome(true, 1), &other, &mut StdRng::seed_from_u64(1));
 }
+
+#[test]
+fn blend_takes_a_choice_from_one_parent() {
+    let genome = |current| Genome::new(vec![Chain::new(&[Value::Choice { count: 8, current }])]);
+    let (a, b) = (genome(1), genome(6));
+    let mut rng = StdRng::seed_from_u64(1);
+    let mut seen = [false; 8];
+    for _ in 0..100 {
+        if let Value::Choice { count: 8, current } = Crossover::Blend.cross(&a, &b, &mut rng).values()[0][0] {
+            seen[current as usize] = true;
+        }
+    }
+    assert_eq!(seen, [false, true, false, false, false, false, true, false]);
+}

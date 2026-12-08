@@ -33,3 +33,7 @@ path = "tests/l1/lexicase/test_lexicase.rs"
 [[test]]
 name = "evolution_pool"
 path = "tests/l3/evolution_pool/test_evolution_pool.rs"
+
+[[test]]
+name = "pool_group"
+path = "tests/l4/pool_group/test_pool_group.rs"

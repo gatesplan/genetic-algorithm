@@ -4,5 +4,6 @@ mod l0;
 mod l1;
 mod l2;
 mod l3;
+mod l4;
 
-pub use l3::evolution_pool::{Chain, Crossover, EvolutionPool, Genome, Kind, Lexicase, Mutation, Settings, Value};
+pub use l4::pool_group::{Chain, Crossover, EvolutionPool, Genome, GroupSettings, Kind, Lexicase, Mutation, PoolGroup, Settings, Value};

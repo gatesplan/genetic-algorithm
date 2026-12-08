@@ -64,3 +64,43 @@ fn extreme_and_fixed_ranges_are_safe() {
         }
     }
 }
+
+#[test]
+fn choice_moves_to_any_other_number_evenly() {
+    let base = Genome::new(vec![Chain::new(&[Value::Choice { count: 8, current: 0 }])]);
+    let mut rng = StdRng::seed_from_u64(1);
+    let mut seen = [0; 8];
+    for _ in 0..7000 {
+        match Mutation::mutate(&base, &mut rng).values()[0][0] {
+            Value::Choice { count: 8, current } => seen[current as usize] += 1,
+            other => panic!("선택값이 아니다: {other:?}"),
+        }
+    }
+    assert_eq!(seen[0], 0);
+    assert!(seen[1..].iter().all(|&n| (800..1200).contains(&n)), "{seen:?}");
+}
+
+#[test]
+fn choice_keeps_count_and_single_choice_stays() {
+    let base = Genome::new(vec![Chain::new(&[
+        Value::Choice { count: 1, current: 0 },
+        Value::Choice { count: 2, current: 1 },
+        Value::Choice { count: 5, current: 4 },
+    ])]);
+    let mut rng = StdRng::seed_from_u64(1);
+    for _ in 0..500 {
+        for child in [Mutation::mutate(&base, &mut rng), Mutation::scatter(&base, 1.0, &mut rng), Mutation::random(&base, &mut rng)] {
+            assert!(child.same_structure(&base));
+            let counts: Vec<u32> = child.values()[0]
+                .iter()
+                .map(|v| match *v {
+                    Value::Choice { count, current } if current < count => count,
+                    other => panic!("잘못된 값: {other:?}"),
+                })
+                .collect();
+            assert_eq!(counts, [1, 2, 5]);
+        }
+    }
+    let scattered = Mutation::scatter(&base, 1.0, &mut rng);
+    assert_eq!(scattered.differences(&base), [(0, 1), (0, 2)]);
+}

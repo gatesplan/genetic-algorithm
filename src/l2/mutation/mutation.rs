@@ -9,11 +9,11 @@ const COUNT_POWER: f64 = 1.5;
 // 범위값이 움직이는 거리의 크기. 범위 너비에 대한 비율
 const STEP_RATIO: i64 = 10;
 
-/// 유전체 하나의 값을 바꿔 새 유전체를 만든다. 범위값의 시작과 끝은 바꾸지 않는다
+/// 유전체 하나의 값을 바꿔 새 유전체를 만든다. 범위값의 시작과 끝, 선택값의 가짓수는 바꾸지 않는다
 pub struct Mutation;
 
 impl Mutation {
-    /// 대개 한두 개, 가끔 여러 개의 값을 바꾼다. 범위값은 가까운 값으로 옮길 확률이 높다
+    /// 대개 한두 개, 가끔 여러 개의 값을 바꾼다. 범위값은 가까운 값으로 옮길 확률이 높고, 선택값은 다른 번호 중에서 고르게 뽑는다
     pub fn mutate<R: Rng>(genome: &Genome, rng: &mut R) -> Genome {
         Self::change(genome, rng, heavy_tailed, nudge)
     }
@@ -31,6 +31,7 @@ impl Mutation {
                 (Value::Range { start, end, .. }, Some((lo, hi))) => {
                     Value::Range { start, end, current: rng.random_range(lo..=hi) }
                 }
+                (Value::Choice { count, .. }, _) => Value::Choice { count, current: rng.random_range(0..count) },
                 _ => Value::Switch(rng.random_bool(0.5)),
             };
         }
@@ -48,7 +49,7 @@ impl Mutation {
         let mut spots = Vec::new();
         for (c, chain) in values.iter().enumerate() {
             for (v, value) in chain.iter().enumerate() {
-                if value.bounds().is_none_or(|(lo, hi)| lo < hi) {
+                if !value.is_fixed() {
                     spots.push((c, v));
                 }
             }
@@ -100,12 +101,16 @@ fn replace<R: Rng>(value: Value, rng: &mut R) -> Value {
     })
 }
 
-// pick(현재값, 작은 끝, 큰 끝) 은 lo < hi 일 때만 불린다
+// pick(현재값, 작은 끝, 큰 끝) 은 범위값에만, lo < hi 일 때만 불린다. 선택값은 다른 번호 중에서 고르게 뽑는다
 fn edit_current<R: Rng>(value: Value, rng: &mut R, pick: impl FnOnce(i64, i64, i64, &mut R) -> i64) -> Value {
     match (value, value.bounds()) {
         (Value::Range { start, end, current }, Some((lo, hi))) => {
             let next = pick(i64::from(current.clamp(lo, hi)), i64::from(lo), i64::from(hi), rng);
             Value::Range { start, end, current: next as i32 }
+        }
+        (Value::Choice { count, current }, _) => {
+            let next = rng.random_range(0..count - 1);
+            Value::Choice { count, current: if next >= current { next + 1 } else { next } }
         }
         (Value::Switch(on), _) => Value::Switch(!on),
         _ => value,

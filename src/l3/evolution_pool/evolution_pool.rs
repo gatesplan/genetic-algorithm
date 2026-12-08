@@ -1,11 +1,10 @@
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-pub use crate::l0::chain::{Chain, Kind, Value};
-pub use crate::l1::genome::Genome;
-pub use crate::l2::crossover::Crossover;
-pub use crate::l1::lexicase::Lexicase;
-pub use crate::l2::mutation::Mutation;
+use crate::l1::genome::Genome;
+use crate::l1::lexicase::Lexicase;
+use crate::l2::crossover::Crossover;
+use crate::l2::mutation::Mutation;
 
 // 진화가 멈췄을 때 바꾸는 값의 비율 (Eshelman, CHC)
 const RESTART_RATIO: f64 = 0.35;
@@ -45,16 +44,22 @@ pub struct EvolutionPool {
 }
 
 impl EvolutionPool {
-    /// 첫 세대는 template 과, 구조만 같은 랜덤 유전체로 채운다. seed 가 같으면 결과도 같다
-    pub fn new(template: Genome, settings: Settings, seed: u64) -> Self {
+    /// 첫 세대는 starts 와, 구조만 같은 랜덤 유전체로 채운다. seed 가 같으면 결과도 같다
+    /// starts 는 하나 이상, 유전체 수 이하이고 구조가 모두 같아야 한다
+    pub fn new(starts: Vec<Genome>, settings: Settings, seed: u64) -> Self {
         assert!(settings.size > 0, "유전체 수는 1 이상이어야 한다");
+        assert!(
+            (1..=settings.size).contains(&starts.len()),
+            "출발점은 하나 이상이고 유전체 수보다 많을 수 없다"
+        );
+        assert!(starts.iter().all(|g| g.same_structure(&starts[0])), "출발점의 구조는 모두 같아야 한다");
         let weights = [settings.chain_swap, settings.value_swap, settings.blend, settings.mutation, settings.random];
         assert!(
             weights.iter().all(|w| w.is_finite() && *w >= 0.0) && weights.iter().sum::<f64>() > 0.0,
             "생성방식의 비율은 0 이상이고 하나는 0 보다 커야 한다"
         );
         let mut rng = StdRng::seed_from_u64(seed);
-        let mut genomes = vec![template];
+        let mut genomes = starts;
         while genomes.len() < settings.size {
             genomes.push(Mutation::random(&genomes[0], &mut rng));
         }
@@ -68,12 +73,21 @@ impl EvolutionPool {
 
     /// scores 는 genomes 와 같은 순서의 점수 목록이고 클수록 좋다. 점수마다 최고인 유전체는 다음 세대에 남긴다
     pub fn next(&mut self, scores: &[Vec<f64>]) {
-        assert_eq!(scores.len(), self.genomes.len(), "유전체마다 점수 목록이 하나씩 있어야 한다");
-        let cases = scores[0].len();
-        assert!(cases > 0 && scores.iter().all(|s| s.len() == cases), "점수의 개수는 1 이상이고 모두 같아야 한다");
+        self.next_with(scores, &[]);
+    }
 
-        let champions = self.champions(scores);
-        let mut next: Vec<Genome> = champions.iter().map(|&i| self.genomes[i].clone()).collect();
+    /// next 와 같되 guests 도 다음 세대에 넣는다. guests 는 구조가 같아야 하고, 새로 만들 유전체의 자리에 남는 만큼만 들어간다
+    pub fn next_with(&mut self, scores: &[Vec<f64>], guests: &[Genome]) {
+        self.check(scores);
+        let tops = tops(scores);
+        self.track(&tops);
+        let mut next = self.keep(&tops);
+        for guest in guests {
+            assert!(guest.same_structure(&self.genomes[0]), "밖에서 온 유전체도 구조가 같아야 한다");
+            if next.len() < self.settings.size && !next.contains(guest) {
+                next.push(guest.clone());
+            }
+        }
         if self.stale >= self.settings.patience.max(1) {
             let kept = next.len();
             while next.len() < self.settings.size {
@@ -92,35 +106,44 @@ impl EvolutionPool {
         self.genomes = next;
     }
 
-    // 점수마다 최고인 유전체의 순번(겹치면 한 번). 최고 기록이 나아졌는지도 함께 센다
-    fn champions(&mut self, scores: &[Vec<f64>]) -> Vec<usize> {
+    /// 점수마다 최고인 유전체. 겹치면 한 번만 담는다
+    pub fn champions(&self, scores: &[Vec<f64>]) -> Vec<Genome> {
+        self.check(scores);
+        self.keep(&tops(scores))
+    }
+
+    fn check(&self, scores: &[Vec<f64>]) {
+        assert_eq!(scores.len(), self.genomes.len(), "유전체마다 점수 목록이 하나씩 있어야 한다");
         let cases = scores[0].len();
-        self.best.resize(cases, f64::NEG_INFINITY);
-        let mut champions = Vec::new();
-        let mut improved = false;
-        for case in 0..cases {
-            let (mut top, mut high) = (0, f64::NEG_INFINITY);
-            for (i, s) in scores.iter().enumerate() {
-                if s[case] > high {
-                    (top, high) = (i, s[case]);
-                }
-            }
-            if high > self.best[case] {
-                self.best[case] = high;
-                improved = true;
-            }
-            if !champions.contains(&top) {
-                champions.push(top);
+        assert!(cases > 0 && scores.iter().all(|s| s.len() == cases), "점수의 개수는 1 이상이고 모두 같아야 한다");
+    }
+
+    fn keep(&self, tops: &[(usize, f64)]) -> Vec<Genome> {
+        let mut picked: Vec<usize> = Vec::new();
+        for &(top, _) in tops {
+            if !picked.contains(&top) {
+                picked.push(top);
             }
         }
-        champions.truncate(self.settings.size);
+        picked.iter().map(|&i| self.genomes[i].clone()).collect()
+    }
+
+    // 점수마다의 최고 기록이 나아졌는지 센다
+    fn track(&mut self, tops: &[(usize, f64)]) {
+        self.best.resize(tops.len(), f64::NEG_INFINITY);
+        let mut improved = false;
+        for (best, &(_, high)) in self.best.iter_mut().zip(tops) {
+            if high > *best {
+                *best = high;
+                improved = true;
+            }
+        }
         if improved {
             self.stale = 0;
         } else {
             self.stale += 1;
             self.distance = (self.distance - 1).max(1);
         }
-        champions
     }
 
     fn breed(&mut self, parents: &Lexicase) -> Genome {
@@ -160,6 +183,21 @@ impl EvolutionPool {
         }
         Mutation::mutate(&self.genomes[first], &mut self.rng)
     }
+}
+
+// 점수마다 최고인 유전체의 (순번, 점수)
+fn tops(scores: &[Vec<f64>]) -> Vec<(usize, f64)> {
+    (0..scores[0].len())
+        .map(|case| {
+            let (mut top, mut high) = (0, f64::NEG_INFINITY);
+            for (i, s) in scores.iter().enumerate() {
+                if s[case] > high {
+                    (top, high) = (i, s[case]);
+                }
+            }
+            (top, high)
+        })
+        .collect()
 }
 
 fn first_distance(genome: &Genome) -> usize {

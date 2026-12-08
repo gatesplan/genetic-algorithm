@@ -2,4 +2,4 @@
 
 mod evolution_pool;
 
-pub use evolution_pool::{Chain, Crossover, EvolutionPool, Genome, Kind, Lexicase, Mutation, Settings, Value};
+pub use evolution_pool::{EvolutionPool, Settings};

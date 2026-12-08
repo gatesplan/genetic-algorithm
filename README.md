@@ -1,301 +1,71 @@
 # ff-genetic-algorithm
 
-Hierarchical gene structure based genetic algorithm framework for Python.
+점수에 따라 유전체를 세대마다 바꿔 가며 진화시키는 러스트 라이브러리.
+값의 뜻은 해석하지 않는다. 유전체를 무엇으로 읽고 어떻게 채점할지는 쓰는 쪽이 정한다.
 
-Schema-driven DNA representation with layered pool management,
-multiple spawner strategies, and end-to-end generation cycle support.
+## 설치
 
-## Installation
-
-```bash
-pip install ff-genetic-algorithm
+```toml
+[dependencies]
+ff-genetic-algorithm = { git = "https://github.com/gatesplan/genetic-algorithm" }
 ```
 
-Requires Python >= 3.10. No external dependencies.
+## 쓰는 법
 
-## Usage
+```rust
+use ff_genetic_algorithm::{Chain, EvolutionPool, Genome, Settings, Value};
 
-### DNA Schema Definition
+fn main() {
+    // 규칙마다 사슬 하나. 사슬에는 값을 순서대로 담는다
+    let start = Genome::new(vec![Chain::new(&[
+        Value::Switch(false),                               // 기능값: 켜고 끄기
+        Value::Range { start: 0, end: 1000, current: 500 }, // 범위값: 시작과 끝 사이의 수
+        Value::Choice { count: 8, current: 0 },             // 선택값: 순서 없는 8가지 중 하나
+    ])]);
 
-```python
-from ff_genetic_algorithm.l0.gene_schema import GeneSchema
-from ff_genetic_algorithm.l0.sequence_schema import SequenceSchema
+    // 출발점 목록, 설정, 난수 씨앗. 모자란 유전체는 구조가 같은 랜덤 유전체로 채운다
+    let mut pool = EvolutionPool::new(vec![start], Settings::default(), 42);
+    for _ in 0..100 {
+        let scores: Vec<Vec<f64>> = pool.genomes().iter().map(score).collect();
+        pool.next(&scores);
+    }
 
-# -- Gene types --
-# bool: True/False
-GeneSchema("use_trailing", bool)
+    let best = pool.genomes().iter().max_by(|a, b| score(a)[0].total_cmp(&score(b)[0])).unwrap();
+    println!("{:?}", best.values());
+}
 
-# int: range required (inclusive)
-GeneSchema("leverage", int, range=(1, 10))
-
-# float: range required, values rounded to 3 decimal places
-GeneSchema("stop_loss", float, range=(0.01, 0.1))
-
-# choices: enum-like selection from a list
-GeneSchema("strategy", choices=["momentum", "mean_reversion", "breakout"])
-
-# -- Sequence: groups genes into a named unit --
-SequenceSchema("rsi", [
-    GeneSchema("period", int, range=(5, 50)),
-    GeneSchema("threshold", float, range=(20.0, 80.0)),
-])
-
-# -- Nested sequences --
-SequenceSchema("indicators", [
-    SequenceSchema("rsi", [
-        GeneSchema("period", int, range=(5, 50)),
-        GeneSchema("threshold", float, range=(20.0, 80.0)),
-    ]),
-    SequenceSchema("macd", [
-        GeneSchema("fast", int, range=(5, 20)),
-        GeneSchema("slow", int, range=(20, 50)),
-    ]),
-])
-
-# -- Full schema list --
-schemas = [
-    GeneSchema("leverage", int, range=(1, 10)),
-    GeneSchema("stop_loss", float, range=(0.01, 0.1)),
-    GeneSchema("use_trailing", bool),
-    GeneSchema("strategy", choices=["momentum", "mean_reversion", "breakout"]),
-    SequenceSchema("rsi", [
-        GeneSchema("period", int, range=(5, 50)),
-        GeneSchema("threshold", float, range=(20.0, 80.0)),
-    ]),
-]
-
-# -- DNA access --
-from ff_genetic_algorithm.l2.dna import DNA
-
-dna = DNA(schemas)                              # random init
-dna = DNA(schemas, values={"leverage": 5})      # partial values, rest random
-
-dna.get("leverage").value                       # -> 5
-dna.get_path("rsi.period").value                # -> nested access
-dna.to_values()                                 # -> {"leverage": 5, "rsi.period": 30, ...}
-
-# -- Hangul naming --
-# DNA bit-strings are encoded into Hangul syllables (0xAC00~0xD7A3).
-# Each character encodes 13 bits (2^13 = 8,192 < 11,172 syllables),
-# providing lossless compression with high information density per character.
-from ff_genetic_algorithm.l3.naming import dna_to_name, name_to_bits, name_to_short
-
-name = dna_to_name(dna)                         # -> "갈힣뮤텨퍅곣릐봤"
-short = name_to_short(name)                     # -> first 8-char group
-bits = name_to_bits(name)                       # -> lossless bit-string restoration
+// 유전체마다 점수 목록 하나. 점수는 여러 개여도 되고 클수록 좋다
+fn score(genome: &Genome) -> Vec<f64> {
+    let mut total = 0.0;
+    for value in genome.values().concat() {
+        total += match value {
+            Value::Switch(on) => f64::from(u8::from(on)),
+            Value::Range { current, .. } => -f64::from((current - 777).abs()),
+            Value::Choice { current, .. } => f64::from(u8::from(current == 5)),
+        };
+    }
+    vec![total]
+}
 ```
 
-### Individual Implementation
+## 진화풀 여러 개
 
-Individual is a Protocol -- any object with `dna` and `scores` attributes satisfies it.
+진화풀 여러 개를 따로 진화시키며, 정한 세대마다 각 풀의 점수별 최고 유전체를 옆 풀에 복사한다. 쓰는 법은 진화풀과 같다.
 
-```python
-from ff_genetic_algorithm.l2.dna import DNA
+```rust
+use ff_genetic_algorithm::{GroupSettings, PoolGroup, Settings};
 
-class Trader:
-    def __init__(self, dna):
-        self.dna = dna
-        self.scores = {}
-
-    def grow(self):
-        """Domain-specific evaluation. Fill scores after simulation."""
-        leverage = self.dna.get("leverage").value
-        period = self.dna.get_path("rsi.period").value
-        # ... run trading simulation ...
-        self.scores["sharpe"] = 1.5
-        self.scores["mdd"] = -0.12
+// 30개짜리 풀 네 개, 10세대마다 옮긴다. 출발점은 풀마다 하나씩 돌아가며 나눠 준다
+let settings = GroupSettings { pools: 4, interval: 10, pool: Settings { size: 30, ..Settings::default() } };
+let mut group = PoolGroup::new(vec![start], settings, 42);
 ```
 
-### Metagenesis (Generation Cycle)
+채점 횟수가 같을 때 한 풀보다 늘 낫지는 않다. 점수가 하나이고 봉우리가 여럿인 문제에서는 조금 나았고, 점수가 여러 개인 문제에서는 한 풀이 나았다. 자기 문제에서 둘을 견주어 보고 고른다.
 
-```python
-from ff_genetic_algorithm.l4.culling_pool import CullingPool
-from ff_genetic_algorithm.l4.population import PopulationPool
-from ff_genetic_algorithm.l4.spawning_pool import SpawningPool
-from ff_genetic_algorithm.l5.elite_spawner import EliteSpawner
-from ff_genetic_algorithm.l5.tournament_spawner import TournamentSpawner
-from ff_genetic_algorithm.l5.ranking_spawner import RankingSpawner
-from ff_genetic_algorithm.l5.random_spawner import RandomSpawner
-from ff_genetic_algorithm.l7.metagenesis import Metagenesis
+## 알아 둘 것
 
-# -- Initial population --
-spawning = SpawningPool(schemas)
-culling = CullingPool()
-population = PopulationPool()
-
-for dna in spawning.spawn_batch(512):
-    population.add(Trader(dna))
-    culling.mark(dna)
-
-# -- Purge rules --
-def top_half(individuals):
-    ranked = sorted(individuals, key=lambda i: i.scores.get("sharpe", 0), reverse=True)
-    return ranked[:len(ranked) // 2]
-
-# -- Metagenesis setup --
-score_names = ["sharpe", "mdd"]
-
-meta = Metagenesis(
-    spawners=[
-        (EliteSpawner(schemas, score_names), 128),
-        (TournamentSpawner(schemas, k=5, score_names=score_names), 128),
-        (RankingSpawner(schemas, score_names), 128),
-        (RandomSpawner(schemas), 128),
-    ],
-    purge_rules=[top_half],
-)
-
-# -- Generation loop --
-for gen in range(100):
-    # Grow: domain fills scores
-    for ind in population:
-        ind.grow()
-
-    # Next generation
-    population, culling = meta.next(population, culling)
-```
-
-## Reference
-
-### l0
-
-```
-gene_schema
-    GeneSchema.__init__(name, type=None, *, range=None, choices=None)
-    GeneSchema.create(value=None) -> Gene
-
-sequence_schema
-    SequenceSchema.__init__(name, children)
-    SequenceSchema.create(values=None) -> Sequence
-```
-
-### l1
-
-```
-gene
-    Gene.__init__(schema, value=None)
-    Gene.bit_length() -> int
-    Gene.to_bits() -> str
-    Gene.from_bits(bit_str) -> None
-
-sequence
-    Sequence.__init__(name, children)
-    Sequence.get(name) -> Gene | Sequence | None
-    Sequence.flat() -> list[Gene]
-```
-
-### l2
-
-```
-dna
-    DNA.__init__(schemas, values=None)
-    DNA.get(name) -> Gene | Sequence | None
-    DNA.get_path(path) -> Gene | Sequence | None
-    DNA.flat() -> list[Gene]
-    DNA.to_bits() -> str
-    DNA.to_int() -> int
-    DNA.from_bits(bit_str) -> None
-    DNA.to_values() -> dict[str, any]
-
-dna_ops
-    crossover(dna_a, dna_b, schemas, alpha=0.5) -> DNA
-    mutate(dna, schemas, rate=0.005) -> DNA
-```
-
-### l3
-
-```
-dna_pool
-    DnaPool.__init__()
-    DnaPool.add(dna) -> bool
-    DnaPool.contains(dna) -> bool
-    DnaPool.remove(dna) -> bool
-
-individual
-    Individual (Protocol)
-    Individual.dna: DNA
-    Individual.scores: dict[str, float]
-
-naming
-    dna_to_name(dna) -> str
-    bits_to_name(bits) -> str
-    name_to_bits(name) -> str
-    name_to_short(name) -> str
-```
-
-### l4
-
-```
-culling_pool
-    CullingPool.__init__()
-    CullingPool.mark(dna) -> bool
-    CullingPool.seen(dna) -> bool
-
-spawning_pool
-    SpawningPool.__init__(schemas)
-    SpawningPool.spawn() -> DNA
-    SpawningPool.spawn_batch(n) -> list[DNA]
-    SpawningPool.contains(dna) -> bool
-    SpawningPool.clear() -> None
-
-score_ranking
-    rank_sum(individuals, score_names) -> dict[int, int]
-
-population
-    PopulationPool.__init__()
-    PopulationPool.add(individual) -> bool
-    PopulationPool.get(dna) -> Individual | None
-    PopulationPool.sort_by(score_name, reverse=True) -> list[Individual]
-    PopulationPool.filter_by(score_name, min_val=None, max_val=None) -> list[Individual]
-    PopulationPool.top(n, score_name) -> list[Individual]
-    PopulationPool.clear() -> None
-```
-
-### l5
-
-```
-spawner
-    Spawner (Protocol)
-    Spawner.spawn(population, culling_pool) -> DNA
-
-population_filter
-    PopulationPurgeFilter.__init__()
-    PopulationPurgeFilter.apply(population, culling_pool, rules)
-        -> tuple[PopulationPool, CullingPool]
-
-elite_spawner
-    EliteSpawner.__init__(schemas, score_names)
-    EliteSpawner.spawn(population, culling_pool) -> DNA
-
-tournament_spawner
-    TournamentSpawner.__init__(schemas, k, score_names,
-        mutation_rate=0.005, alpha=0.5)
-    TournamentSpawner.spawn(population, culling_pool) -> DNA
-
-ranking_spawner
-    RankingSpawner.__init__(schemas, score_names,
-        decay=0.9, mutation_rate=0.005, alpha=0.5)
-    RankingSpawner.spawn(population, culling_pool) -> DNA
-
-random_spawner
-    RandomSpawner.__init__(schemas)
-    RandomSpawner.spawn(population, culling_pool) -> DNA
-```
-
-### l6
-
-```
-evolution_pool
-    EvolutionPool.__init__(spawners)
-    EvolutionPool.evolve(population, culling_pool)
-        -> tuple[PopulationPool, CullingPool]
-```
-
-### l7
-
-```
-metagenesis
-    Metagenesis.__init__(spawners, purge_rules)
-    Metagenesis.next(population, culling_pool)
-        -> tuple[PopulationPool, CullingPool]
-```
+- 출발점은 여러 개 넣을 수 있고 구조(사슬 수와 자리마다의 값 종류)가 모두 같아야 한다.
+- 점수마다 최고인 유전체는 다음 세대에 그대로 남는다.
+- 설정한 세대 수(`patience`) 동안 나아지지 않으면 최고 유전체들을 바탕으로 무리를 다시 채운다.
+- 저장했다가 이어 하려면 `genomes()` 의 값을 저장해 두고, 다시 만든 유전체들을 출발점으로 넣는다.
+- 순서 없는 번호(연산 종류, 입력 번호 등)는 범위값이 아니라 선택값으로 둔다. 범위값은 가까운 수로 옮기는 돌연변이와 두 부모 사이에서 고르는 교잡을 받는다.
