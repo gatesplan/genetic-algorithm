@@ -120,3 +120,20 @@ fn finds_unordered_choices() {
     }
     assert!(pool.genomes().iter().any(|g| score(g) == [6.0]));
 }
+
+#[test]
+fn keeps_the_most_even_genome_besides_each_scores_best() {
+    let settings = Settings { size: 8, patience: 2, ..Settings::default() };
+    let mut pool = EvolutionPool::new(vec![template()], settings, 1);
+    // 2번은 어느 점수에서도 최고가 아니지만 두 점수 모두 둘째다
+    let scores = |n: usize| -> Vec<Vec<f64>> {
+        (0..n).map(|i| match i { 0 => vec![10.0, 0.0], 1 => vec![0.0, 10.0], 2 => vec![9.0, 9.0], 7 => vec![f64::NAN, 5.0], _ => vec![1.0, 5.0] }).collect()
+    };
+    // 다시 채우는 세대에도 남는다
+    for _ in 0..4 {
+        let kept = pool.genomes()[..3].to_vec();
+        assert_eq!(pool.champions(&scores(8)), kept);
+        pool.next(&scores(8));
+        assert_eq!(pool.genomes()[..3], kept);
+    }
+}

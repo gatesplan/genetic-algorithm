@@ -71,7 +71,7 @@ impl EvolutionPool {
         &self.genomes
     }
 
-    /// scores 는 genomes 와 같은 순서의 점수 목록이고 클수록 좋다. 점수마다 최고인 유전체는 다음 세대에 남긴다
+    /// scores 는 genomes 와 같은 순서의 점수 목록이고 클수록 좋다. 점수마다 최고인 유전체와 가장 고른 유전체는 다음 세대에 남긴다
     pub fn next(&mut self, scores: &[Vec<f64>]) {
         self.next_with(scores, &[]);
     }
@@ -81,7 +81,7 @@ impl EvolutionPool {
         self.check(scores);
         let tops = tops(scores);
         self.track(&tops);
-        let mut next = self.keep(&tops);
+        let mut next = self.keep(&tops, scores);
         for guest in guests {
             assert!(guest.same_structure(&self.genomes[0]), "밖에서 온 유전체도 구조가 같아야 한다");
             if next.len() < self.settings.size && !next.contains(guest) {
@@ -106,10 +106,10 @@ impl EvolutionPool {
         self.genomes = next;
     }
 
-    /// 점수마다 최고인 유전체. 겹치면 한 번만 담는다
+    /// 점수마다 최고인 유전체와, 점수별 순위를 더해 가장 고른 유전체. 겹치면 한 번만 담는다
     pub fn champions(&self, scores: &[Vec<f64>]) -> Vec<Genome> {
         self.check(scores);
-        self.keep(&tops(scores))
+        self.keep(&tops(scores), scores)
     }
 
     fn check(&self, scores: &[Vec<f64>]) {
@@ -118,9 +118,9 @@ impl EvolutionPool {
         assert!(cases > 0 && scores.iter().all(|s| s.len() == cases), "점수의 개수는 1 이상이고 모두 같아야 한다");
     }
 
-    fn keep(&self, tops: &[(usize, f64)]) -> Vec<Genome> {
+    fn keep(&self, tops: &[(usize, f64)], scores: &[Vec<f64>]) -> Vec<Genome> {
         let mut picked: Vec<usize> = Vec::new();
-        for &(top, _) in tops {
+        for top in tops.iter().map(|t| t.0).chain([balanced(scores)]) {
             if !picked.contains(&top) {
                 picked.push(top);
             }
@@ -198,6 +198,24 @@ fn tops(scores: &[Vec<f64>]) -> Vec<(usize, f64)> {
             (top, high)
         })
         .collect()
+}
+
+// 점수마다의 순위를 더한 값이 가장 작은 유전체의 순번. 점수의 크기는 보지 않는다. NaN 은 가장 나쁜 점수다
+fn balanced(scores: &[Vec<f64>]) -> usize {
+    let mut sums = vec![0; scores.len()];
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    for case in 0..scores[0].len() {
+        let column: Vec<f64> = scores.iter().map(|s| if s[case].is_nan() { f64::NEG_INFINITY } else { s[case] }).collect();
+        order.sort_by(|&a, &b| column[b].total_cmp(&column[a]));
+        let mut rank = 0;
+        for (at, &i) in order.iter().enumerate() {
+            if at > 0 && column[i] < column[order[at - 1]] {
+                rank = at;
+            }
+            sums[i] += rank;
+        }
+    }
+    (0..sums.len()).min_by_key(|&i| sums[i]).expect("유전체가 없다")
 }
 
 fn first_distance(genome: &Genome) -> usize {
